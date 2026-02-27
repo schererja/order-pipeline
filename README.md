@@ -9,6 +9,7 @@ This project models a real-world distributed system where order creation and ord
 Instead of processing orders synchronously within the API, the system publishes an event to RabbitMQ. A background worker service consumes the event and processes the order asynchronously.
 
 This architecture improves:
+
 - **Responsiveness** - API returns immediately after publishing
 - **Scalability** - Worker can scale independently
 - **Fault isolation** - Processing failures don't block the API
@@ -65,8 +66,11 @@ docker-compose up --build
 ```
 
 Services:
-- API: http://localhost:5000
-- RabbitMQ Management UI: http://localhost:15672
+
+Services:
+
+- API: <http://localhost:5000>
+- RabbitMQ Management UI: <http://localhost:15672>
   - Username: guest
   - Password: guest
 
