@@ -1,58 +1,72 @@
-using System.Text;
 using System.Text.Json;
-using RabbitMQ.Client;
 using Order.Contracts.Events;
+using RabbitMQ.Client;
 
 namespace Order.Api.Messaging;
 
-public interface IMessagePublisher : IDisposable
+public interface IMessagePublisher
 {
-    void PublishOrderCreated(OrderCreatedEvent orderEvent);
+    Task PublishOrderCreatedAsync(OrderCreatedEvent orderEvent, CancellationToken cancellationToken);
 }
 
-public class RabbitMqMessagePublisher : IMessagePublisher
+public sealed class RabbitMqMessagePublisher(IConfiguration configuration) : IMessagePublisher, IAsyncDisposable
 {
-    private readonly IConnection _connection;
-    private readonly IModel _channel;
     private const string ExchangeName = "order-exchange";
     private const string QueueName = "order-created-queue";
     private const string RoutingKey = "order.created";
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private IConnection? _connection;
+    private IChannel? _channel;
 
-    public RabbitMqMessagePublisher(IConfiguration configuration)
+    public async Task PublishOrderCreatedAsync(OrderCreatedEvent orderEvent, CancellationToken cancellationToken)
     {
-        var hostName = configuration.GetValue<string>("RabbitMQ:HostName") ?? "localhost";
-        var userName = configuration.GetValue<string>("RabbitMQ:UserName") ?? "guest";
-        var password = configuration.GetValue<string>("RabbitMQ:Password") ?? "guest";
-
-        var factory = new ConnectionFactory
+        var body = JsonSerializer.SerializeToUtf8Bytes(orderEvent);
+        // A single channel must not publish concurrent frames.
+        await _gate.WaitAsync(cancellationToken);
+        try
         {
-            HostName = hostName,
-            UserName = userName,
-            Password = password
-        };
+            if (_channel is not { IsOpen: true })
+            {
+                await ResetAsync();
+                var factory = new ConnectionFactory
+                {
+                    HostName = configuration["RabbitMQ:HostName"] ?? "localhost",
+                    UserName = configuration["RabbitMQ:UserName"] ?? "guest",
+                    Password = configuration["RabbitMQ:Password"] ?? "guest"
+                };
+                _connection = await factory.CreateConnectionAsync(cancellationToken);
+                _channel = await _connection.CreateChannelAsync(cancellationToken: cancellationToken);
+                await _channel.ExchangeDeclareAsync(ExchangeName, ExchangeType.Direct, durable: true,
+                    cancellationToken: cancellationToken);
+                await _channel.QueueDeclareAsync(QueueName, true, false, false, cancellationToken: cancellationToken);
+                await _channel.QueueBindAsync(QueueName, ExchangeName, RoutingKey, cancellationToken: cancellationToken);
+            }
 
-        _connection = factory.CreateConnection();
-        _channel = _connection.CreateModel();
-
-        _channel.ExchangeDeclare(ExchangeName, ExchangeType.Direct, durable: true);
-        _channel.QueueDeclare(QueueName, durable: true, exclusive: false, autoDelete: false);
-        _channel.QueueBind(QueueName, ExchangeName, RoutingKey);
+            await _channel.BasicPublishAsync(ExchangeName, RoutingKey, false,
+                new BasicProperties { Persistent = true }, body, cancellationToken);
+        }
+        catch
+        {
+            await ResetAsync();
+            throw;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
-    public void PublishOrderCreated(OrderCreatedEvent orderEvent)
+    private async ValueTask ResetAsync()
     {
-        var message = JsonSerializer.Serialize(orderEvent);
-        var body = Encoding.UTF8.GetBytes(message);
-
-        var properties = _channel.CreateBasicProperties();
-        properties.Persistent = true;
-
-        _channel.BasicPublish(ExchangeName, RoutingKey, properties, body);
+        if (_channel != null) await _channel.DisposeAsync();
+        if (_connection != null) await _connection.DisposeAsync();
+        _channel = null;
+        _connection = null;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        _channel?.Dispose();
-        _connection?.Dispose();
+        await ResetAsync();
+        _gate.Dispose();
     }
 }

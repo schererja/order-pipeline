@@ -1,3 +1,5 @@
+using RabbitMQ.Client;
+using System.Text.Json;
 using Moq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
@@ -64,10 +66,27 @@ public class OrderWorkerTests
         };
 
         // Act
-        await worker.ProcessOrderAsync(orderEvent);
+        var channel = new Mock<IChannel>();
+        await worker.HandleDeliveryAsync(channel.Object, 42, JsonSerializer.SerializeToUtf8Bytes(orderEvent),
+            TestContext.Current.CancellationToken);
 
-        // Assert - method completes without throwing
-        Assert.True(true);
+        _loggerMock.Verify(log => log.Log(LogLevel.Information, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(orderEvent.OrderId.ToString())),
+            null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        channel.Verify(c => c.BasicAckAsync(42, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task HandleDeliveryAsync_InvalidJson_ShouldRequeueWithoutAcknowledging()
+    {
+        var worker = new OrderWorker(_loggerMock.Object, _configuration);
+        var channel = new Mock<IChannel>();
+        await worker.HandleDeliveryAsync(channel.Object, 7, "invalid"u8.ToArray(),
+            TestContext.Current.CancellationToken);
+
+        channel.Verify(c => c.BasicNackAsync(7, false, true, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -91,7 +110,7 @@ public class OrderWorkerTests
         };
 
         // Act & Assert
-        await worker.ProcessOrderAsync(orderEvent);
+        await worker.ProcessOrderAsync(orderEvent, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -110,7 +129,7 @@ public class OrderWorkerTests
         };
 
         // Act & Assert
-        await worker.ProcessOrderAsync(orderEvent);
+        await worker.ProcessOrderAsync(orderEvent, TestContext.Current.CancellationToken);
     }
 }
 

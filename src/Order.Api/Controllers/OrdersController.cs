@@ -19,7 +19,7 @@ public class OrdersController : ControllerBase
     }
 
     [HttpPost]
-    public IActionResult CreateOrder([FromBody] CreateOrderRequest request)
+    public async Task<IActionResult> CreateOrder([FromBody] CreateOrderRequest request, CancellationToken cancellationToken)
     {
         if (request.Items == null || !request.Items.Any())
         {
@@ -42,7 +42,7 @@ public class OrdersController : ControllerBase
             CreatedAt = DateTime.UtcNow
         };
 
-        _messagePublisher.PublishOrderCreated(orderEvent);
+        await _messagePublisher.PublishOrderCreatedAsync(orderEvent, cancellationToken);
 
         _logger.LogInformation("Order {OrderId} created and published to queue", orderEvent.OrderId);
 

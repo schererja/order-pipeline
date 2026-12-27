@@ -51,7 +51,7 @@ order-processing-system/
 
 ## Technologies Used
 
-- .NET 8
+- .NET 11 (SDK 11.0.101 or later 11.0 feature band)
 - ASP.NET Core Web API
 - .NET Worker Service
 - RabbitMQ
@@ -62,14 +62,16 @@ order-processing-system/
 ### Option 1: Using Docker (Recommended)
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
-Services:
+RabbitMQ 4.4 uses a new volume named `rabbitmq-data-v4`. The old RabbitMQ 3 volume remains untouched. Existing messages and settings are not copied. To roll back, stop the new stack and restore the previous Compose file and application versions.
+
+For local load testing, run `bash benchmark.sh 20` with curl and uuidgen installed. Omitting the count sends 10,000 orders in batches of 20.
 
 Services:
 
-- API: <http://localhost:5000>
+- API: <http://localhost:5001>
 - RabbitMQ Management UI: <http://localhost:15672>
   - Username: guest
   - Password: guest
@@ -77,7 +79,7 @@ Services:
 ### Option 2: Run Locally Without Docker
 
 1. Start RabbitMQ locally
-2. Run Order.Api: `dotnet run --project src/Order.Api`
+2. Run Order.Api: `dotnet run --project src/Order.Api -- --urls http://localhost:5001`
 3. Run Order.Worker: `dotnet run --project src/Order.Worker`
 
 ## API Usage
@@ -85,7 +87,7 @@ Services:
 ### Create Order
 
 ```bash
-curl -X POST http://localhost:5000/api/orders \
+curl -X POST http://localhost:5001/api/orders \
   -H "Content-Type: application/json" \
   -d '{
     "customerId": "123e4567-e89b-12d3-a456-426614174000",
@@ -104,13 +106,14 @@ curl -X POST http://localhost:5000/api/orders \
 ## Building
 
 ```bash
-dotnet build
+dotnet build -c Release
+dotnet test -c Release
 ```
 
 ## Design Decisions
 
 - A single API project instead of full Clean Architecture to reduce unnecessary complexity.
-- Explicit retry handling in the worker to demonstrate control over message processing.
+- The async consumer acknowledges successful deliveries and requeues failures. Persistent failures can retry indefinitely.
 - Shared contracts library for event schema consistency.
 
 The focus is on clarity, correctness, and architectural understanding rather than over-engineering.

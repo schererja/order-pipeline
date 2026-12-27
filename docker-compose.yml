@@ -1,6 +1,6 @@
 services:
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:4.4.2-management
     container_name: order-rabbitmq
     ports:
       - "5672:5672"
@@ -9,7 +9,7 @@ services:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
     volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
+      - rabbitmq-data-v4:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
@@ -46,4 +46,4 @@ services:
         condition: service_healthy
 
 volumes:
-  rabbitmq-data:
+  rabbitmq-data-v4:

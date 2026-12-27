@@ -24,7 +24,19 @@ public class OrdersControllerTests
     }
 
     [Fact]
-    public void CreateOrder_WithValidRequest_ShouldReturnAccepted()
+    public async Task CreateOrder_WhenPublishingFails_ShouldPropagateFailure()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _publisherMock.Setup(p => p.PublishOrderCreatedAsync(
+            It.IsAny<Order.Contracts.Events.OrderCreatedEvent>(), token))
+            .ThrowsAsync(new IOException());
+        var request = new CreateOrderRequest { Items = [new CreateOrderItemRequest()] };
+
+        await Assert.ThrowsAsync<IOException>(() => _controller.CreateOrder(request, token));
+    }
+
+    [Fact]
+    public async Task CreateOrder_WithValidRequest_ShouldReturnAccepted()
     {
         // Arrange
         var request = new CreateOrderRequest
@@ -44,7 +56,7 @@ public class OrdersControllerTests
         };
 
         // Act
-        var result = _controller.CreateOrder(request);
+        var result = await _controller.CreateOrder(request, TestContext.Current.CancellationToken);
 
         // Assert
         var acceptedResult = Assert.IsType<AcceptedResult>(result);
@@ -52,7 +64,7 @@ public class OrdersControllerTests
     }
 
     [Fact]
-    public void CreateOrder_WithValidRequest_ShouldPublishMessage()
+    public async Task CreateOrder_WithValidRequest_ShouldPublishMessage()
     {
         // Arrange
         var request = new CreateOrderRequest
@@ -72,16 +84,16 @@ public class OrdersControllerTests
         };
 
         // Act
-        _controller.CreateOrder(request);
+        await _controller.CreateOrder(request, TestContext.Current.CancellationToken);
 
         // Assert - Verify publisher was called once
         _publisherMock.Verify(
-            x => x.PublishOrderCreated(It.IsAny<Order.Contracts.Events.OrderCreatedEvent>()),
+            x => x.PublishOrderCreatedAsync(It.IsAny<Order.Contracts.Events.OrderCreatedEvent>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
     [Fact]
-    public void CreateOrder_WithEmptyItems_ShouldReturnBadRequest()
+    public async Task CreateOrder_WithEmptyItems_ShouldReturnBadRequest()
     {
         // Arrange
         var request = new CreateOrderRequest
@@ -92,14 +104,15 @@ public class OrdersControllerTests
         };
 
         // Act
-        var result = _controller.CreateOrder(request);
+        var result = await _controller.CreateOrder(request, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.IsType<BadRequestObjectResult>(result);
+        _publisherMock.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public void CreateOrder_WithNullItems_ShouldReturnBadRequest()
+    public async Task CreateOrder_WithNullItems_ShouldReturnBadRequest()
     {
         // Arrange
         var request = new CreateOrderRequest
@@ -110,14 +123,15 @@ public class OrdersControllerTests
         };
 
         // Act
-        var result = _controller.CreateOrder(request);
+        var result = await _controller.CreateOrder(request, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.IsType<BadRequestObjectResult>(result);
+        _publisherMock.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public void CreateOrder_WithMultipleItems_ShouldCalculateTotalCorrectly()
+    public async Task CreateOrder_WithMultipleItems_ShouldCalculateTotalCorrectly()
     {
         // Arrange
         var request = new CreateOrderRequest
@@ -132,15 +146,15 @@ public class OrdersControllerTests
         };
 
         // Act
-        var result = _controller.CreateOrder(request);
+        var result = await _controller.CreateOrder(request, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.IsType<AcceptedResult>(result);
         
         // Verify the total was calculated correctly (2 * 10) + (3 * 5) = 35
         _publisherMock.Verify(
-            x => x.PublishOrderCreated(It.Is<Order.Contracts.Events.OrderCreatedEvent>(
-                e => e.TotalAmount == 35.00m)),
+            x => x.PublishOrderCreatedAsync(It.Is<Order.Contracts.Events.OrderCreatedEvent>(
+                e => e.TotalAmount == 35.00m), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

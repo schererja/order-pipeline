@@ -2,13 +2,19 @@
 
 API_URL="http://localhost:5001/api/orders"
 
+count=${1:-10000}
+if [[ ! $count =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: bash benchmark.sh [positive-order-count]" >&2
+  exit 2
+fi
+command -v uuidgen >/dev/null || { echo "uuidgen is required" >&2; exit 1; }
+
 echo "=== Order Processing Benchmark ==="
-echo "Sending 10 orders to API..."
+echo "Sending $count orders to API..."
 echo ""
 
-for i in {1..10000}; do
-  (
-    curl -s -X POST "$API_URL" \
+for ((i=1; i<=count; i++)); do
+    curl -fsS -o /dev/null -X POST "$API_URL" \
       -H "Content-Type: application/json" \
       -d "{
         \"customerId\": \"$(uuidgen)\",
@@ -22,7 +28,7 @@ for i in {1..10000}; do
           }
         ]
       }" &
-  )
+    if (( i % 20 == 0 )); then wait; fi
 done
 
 wait
